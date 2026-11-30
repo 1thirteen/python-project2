@@ -65,7 +65,7 @@ def cmd_init(cfg, argv) -> int:
 
 
 def cmd_gui(cfg) -> int:
-    from ui.tk_app import run
+    from ui.login import run
 
     return run(cfg)
 
@@ -77,6 +77,7 @@ def main(argv=None) -> int:
     log.info("启动：command=%s db=%s", args.command or "gui", cfg.db_path)
 
     try:
+        connection.ensure_schema(cfg.db_path)
         if args.command == "init":
             return cmd_init(cfg, args.args)
         if args.command == "cli":

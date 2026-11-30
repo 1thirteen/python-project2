@@ -9,7 +9,8 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from common import log
-from common.errors import AppError
+from common.errors import AppError, ValidationError
+from service import auth
 from service import classes as class_service
 from service import courses as course_service
 from service import exports
@@ -133,7 +134,7 @@ class FormDialog(tk.Toplevel):
     """通用表单弹窗：字段由 (key, 标签, 类型, 选项) 描述。"""
 
     def __init__(self, master, title, fields, on_submit, values=None, readonly=(),
-                 subtitle=""):
+                 subtitle="", secret=()):
         super().__init__(master)
         self.title(title)
         self.resizable(False, False)
@@ -172,7 +173,8 @@ class FormDialog(tk.Toplevel):
                     if pairs:
                         widget.current(0)
             else:
-                widget = ttk.Entry(frame, width=32)
+                widget = ttk.Entry(frame, width=32,
+                                   show="*" if key in secret else "")
                 widget.insert(0, "" if values.get(key) is None else str(values.get(key)))
             widget.grid(row=row, column=1, sticky="we", pady=4)
             if key in readonly:
@@ -343,6 +345,7 @@ class BatchScoreDialog(tk.Toplevel):
                 self.cfg, self._courses[course_name], self.term_entry.get().strip(),
                 [{"student_id": sid, "score": entry.get()}
                  for sid, entry in self._entries],
+                principal=getattr(self.app, "principal", None),
             )
         except AppError as exc:
             messagebox.showerror("保存失败", str(exc), parent=self)
@@ -367,6 +370,7 @@ class BaseTab(ttk.Frame):
         super().__init__(master, padding=(PAD, PAD, PAD, 0))
         self.app = app
         self.cfg = app.cfg
+        self.principal = getattr(app, "principal", None)
         self.palette = app.theme.palette
         self.order = self.ORDER
         self.desc = False
@@ -405,9 +409,9 @@ class BaseTab(ttk.Frame):
     def reload(self) -> None:
         """重新查询并填表。"""
 
-    def guarded(self, func, *args) -> None:
+    def guarded(self, func, *args, **kwargs) -> None:
         try:
-            func(*args)
+            func(*args, **kwargs)
         except AppError as exc:
             messagebox.showerror("操作失败", str(exc), parent=self)
         else:
@@ -453,7 +457,7 @@ class StudentsTab(BaseTab):
 
         export = ttk.Menubutton(bar, text="导入导出")
         export_menu = tk.Menu(export, tearoff=0)
-        export_menu.add_command(label="导入学生 CSV…", command=self.import_csv)
+        export_menu.add_command(label="导入学生表格（CSV / Excel）…", command=self.import_csv)
         export_menu.add_command(label="导出当前筛选 CSV…", command=self.export_csv)
         export_menu.add_separator()
         export_menu.add_command(label="保存导入模板…", command=self.save_template)
@@ -544,10 +548,11 @@ class StudentsTab(BaseTab):
             values["class_id"] = ""
         if student:
             def submit(data):
-                student_service.update(self.cfg, student["student_id"], data)
+                student_service.update(self.cfg, student["student_id"], data,
+                                       principal=self.principal)
         else:
             def submit(data):
-                student_service.create(self.cfg, data)
+                student_service.create(self.cfg, data, principal=self.principal)
         return FormDialog(self, "编辑学生" if student else "新增学生", fields,
                           lambda data: self.guarded(submit, data), values,
                           subtitle="学号 4–20 位数字；班级可以留空（未分班）")
@@ -572,7 +577,8 @@ class StudentsTab(BaseTab):
             return
         if not self.ask_delete("删除该学生？他的成绩会一并删除。"):
             return
-        self.guarded(student_service.delete, self.cfg, int(student_id))
+        self.guarded(student_service.delete, self.cfg, int(student_id),
+                     principal=self.principal)
 
     def transcript(self):
         student_id = self.require_selection("请先选中一名学生")
@@ -587,12 +593,13 @@ class StudentsTab(BaseTab):
     def import_csv(self):
         path = filedialog.askopenfilename(
             parent=self, title="选择学生 CSV",
-            filetypes=[("CSV 文件", "*.csv"), ("所有文件", "*.*")],
+            filetypes=[("表格文件", "*.csv *.xlsx *.xlsm"), ("CSV 文件", "*.csv"),
+                       ("Excel 工作簿", "*.xlsx *.xlsm"), ("所有文件", "*.*")],
         )
         if not path:
             return
         try:
-            result = import_service.import_students(self.cfg, path)
+            result = import_service.import_students(self.cfg, path, principal=self.principal)
         except AppError as exc:
             messagebox.showerror("导入失败", str(exc), parent=self)
             return
@@ -698,10 +705,11 @@ class ClassesTab(BaseTab):
         values = dict(klass) if klass else {"grade": "2026"}
         if klass:
             def submit(data):
-                class_service.update(self.cfg, klass["class_id"], data)
+                class_service.update(self.cfg, klass["class_id"], data,
+                                     principal=self.principal)
         else:
             def submit(data):
-                class_service.create(self.cfg, data)
+                class_service.create(self.cfg, data, principal=self.principal)
         return FormDialog(self, "编辑班级" if klass else "新增班级", fields,
                           lambda data: self.guarded(submit, data), values)
 
@@ -722,7 +730,8 @@ class ClassesTab(BaseTab):
             return
         if not self.ask_delete("删除该班级？班内学生会变成「未分班」，不会被删除。"):
             return
-        self.guarded(class_service.delete, self.cfg, int(class_id))
+        self.guarded(class_service.delete, self.cfg, int(class_id),
+                     principal=self.principal)
 
 
 # ------------------------------------------------------------------ 课程
@@ -790,10 +799,11 @@ class CoursesTab(BaseTab):
         values = dict(course) if course else {"credit": "2.0", "hours": "32"}
         if course:
             def submit(data):
-                course_service.update(self.cfg, course["course_id"], data)
+                course_service.update(self.cfg, course["course_id"], data,
+                                      principal=self.principal)
         else:
             def submit(data):
-                course_service.create(self.cfg, data)
+                course_service.create(self.cfg, data, principal=self.principal)
         return FormDialog(self, "编辑课程" if course else "新增课程", fields,
                           lambda data: self.guarded(submit, data), values)
 
@@ -814,7 +824,8 @@ class CoursesTab(BaseTab):
             return
         if not self.ask_delete("删除该课程？相关成绩会被级联删除。"):
             return
-        self.guarded(course_service.delete, self.cfg, int(course_id))
+        self.guarded(course_service.delete, self.cfg, int(course_id),
+                     principal=self.principal)
 
 
 # ------------------------------------------------------------------ 成绩
@@ -847,7 +858,7 @@ class ScoresTab(BaseTab):
 
         export = ttk.Menubutton(bar, text="导入导出")
         export_menu = tk.Menu(export, tearoff=0)
-        export_menu.add_command(label="导入成绩 CSV…", command=self.import_csv)
+        export_menu.add_command(label="导入成绩表格（CSV / Excel）…", command=self.import_csv)
         export_menu.add_command(label="导出当前筛选 CSV…", command=self.export_csv)
         export["menu"] = export_menu
         export.pack(side="right")
@@ -954,7 +965,8 @@ class ScoresTab(BaseTab):
 
         def submit(data):
             score_service.save_by_codes(
-                self.cfg, data["sno"], data["cno"], data["term"], data["score"]
+                self.cfg, data["sno"], data["cno"], data["term"], data["score"],
+                principal=self.principal,
             )
 
         return FormDialog(
@@ -979,7 +991,7 @@ class ScoresTab(BaseTab):
         if not self.ask_delete(f"删除 {row['name']} 的《{row['course']}》{row['term']} 成绩？"):
             return
         self.guarded(score_service.delete, self.cfg, row["student_id"],
-                     row["course_id"], row["term"])
+                     row["course_id"], row["term"], principal=self.principal)
 
     def batch_entry(self):
         BatchScoreDialog(self, self.app, self.app.notify_changed)
@@ -987,12 +999,13 @@ class ScoresTab(BaseTab):
     def import_csv(self):
         path = filedialog.askopenfilename(
             parent=self, title="选择成绩 CSV",
-            filetypes=[("CSV 文件", "*.csv"), ("所有文件", "*.*")],
+            filetypes=[("表格文件", "*.csv *.xlsx *.xlsm"), ("CSV 文件", "*.csv"),
+                       ("Excel 工作簿", "*.xlsx *.xlsm"), ("所有文件", "*.*")],
         )
         if not path:
             return
         try:
-            result = import_service.import_scores(self.cfg, path)
+            result = import_service.import_scores(self.cfg, path, principal=self.principal)
         except AppError as exc:
             messagebox.showerror("导入失败", str(exc), parent=self)
             return
@@ -1191,12 +1204,137 @@ class StatsTab(BaseTab):
         self.app.set_status(f"统计　学生 {info['students']}　成绩 {info['scores']}")
 
 
+# ------------------------------------------------------------------ 账号管理
+class UsersTab(BaseTab):
+    """管理员专属：账号列表、新增账号、重置密码、删除账号。"""
+
+    ORDER = "username"
+
+    def __init__(self, master, app):
+        super().__init__(master, app)
+        bar = ttk.Frame(self)
+        bar.pack(fill="x", pady=(0, PAD))
+        ttk.Label(bar, text="搜索").pack(side="left")
+        self.keyword = ttk.Entry(bar, width=24)
+        self.keyword.pack(side="left", padx=(6, 12))
+        self.keyword.bind("<Return>", lambda _event: self.reload())
+        ttk.Button(bar, text="查询", style="Accent.TButton",
+                   command=self.reload).pack(side="left")
+
+        bottom = ttk.Frame(self)
+        bottom.pack(side="bottom", fill="x", pady=(PAD, 4))
+        ttk.Button(bottom, text="新增账号", style="Accent.TButton",
+                   command=self.add).pack(side="left")
+        ttk.Button(bottom, text="重置密码", command=self.reset_password).pack(
+            side="left", padx=6
+        )
+        ttk.Button(bottom, text="删除", command=self.delete).pack(side="left")
+        self.count_label = ttk.Label(bottom, text="", style="Muted.TLabel")
+        self.count_label.pack(side="left", padx=12)
+
+        self.table = DataTable(
+            self,
+            [("username", "用户名", 110, "w"), ("role_text", "角色", 70, "center"),
+             ("student_text", "绑定学生", 180, "w"), ("display_name", "显示名", 100, "w"),
+             ("created_at", "创建时间", 145, "center"),
+             ("last_login", "最后登录", 145, "center")],
+            on_sort=self.on_sort, on_activate=self.reset_password,
+            placeholder="还没有账号，点「新增账号」创建",
+        )
+        self.table.pack(fill="both", expand=True)
+        self.table.apply_theme(app.theme)
+        self._rows = []
+        self.reload()
+
+    @staticmethod
+    def _role_text(role):
+        return "管理员" if role == "admin" else "学生"
+
+    def reload(self):
+        try:
+            rows = auth.list_users(
+                self.cfg, self.principal, self.keyword.get().strip(),
+                order=self.order or "username", descending=self.desc,
+            )
+        except AppError as exc:
+            messagebox.showerror("查询失败", str(exc), parent=self)
+            return
+        self._rows = rows
+        self.table.fill(
+            rows, id_of=lambda r: r["user_id"],
+            values_of=lambda r: (
+                r["username"], self._role_text(r["role"]),
+                f"{r['sno']} {r['student_name']}" if r["student_id"] else "—",
+                r["display_name"] or "", (r["created_at"] or "")[:16],
+                (r["last_login"] or "")[:16],
+            ),
+        )
+        self.table.mark_sorted(self.order, self.desc)
+        self.count_label.configure(text=f"共 {len(rows)} 个账号")
+        self.app.set_status(f"账号 {len(rows)} 个")
+
+    def _student_options(self):
+        options = [("", "（不绑定）")]
+        options += [(str(row["student_id"]), f"{row['sno']} {row['name']}")
+                    for row in student_service.list_students(self.cfg)]
+        return options
+
+    def add(self):
+        fields = [
+            ("username", "用户名", "text", None),
+            ("display_name", "显示名", "text", None),
+            ("role", "角色", "combo", [("student", "学生"), ("admin", "管理员")]),
+            ("student_id", "绑定学生", "combo", self._student_options()),
+            ("password", "初始密码", "text", None),
+        ]
+
+        def submit(data):
+            auth.create_user(
+                self.cfg, self.principal, data["username"], data["password"],
+                role=data["role"], student_id=data["student_id"],
+                display_name=data["display_name"],
+            )
+
+        return FormDialog(
+            self, "新增账号", fields, lambda data: self.guarded(submit, data),
+            {"role": "student"}, secret=("password",),
+            subtitle="学生账号建议用学号做用户名；初始密码至少 6 位",
+        )
+
+    def reset_password(self):
+        user_id = self.require_selection("请先选中一个账号")
+        if user_id is None:
+            return None
+        row = next((r for r in self._rows if r["user_id"] == int(user_id)), None)
+        name = row["username"] if row else user_id
+        fields = [("password", "新密码", "text", None)]
+
+        def submit(data):
+            auth.reset_password(self.cfg, self.principal, int(user_id), data["password"])
+
+        return FormDialog(self, f"重置密码 · {name}", fields,
+                          lambda data: self.guarded(submit, data),
+                          secret=("password",))
+
+    def delete(self):
+        user_id = self.require_selection("请先选中一个账号")
+        if user_id is None:
+            return
+        row = next((r for r in self._rows if r["user_id"] == int(user_id)), None)
+        if not self.ask_delete(f"删除账号 {row['username'] if row else user_id}？"):
+            return
+        self.guarded(auth.delete_user, self.cfg, self.principal, int(user_id))
+
+
 # ------------------------------------------------------------------ 主窗口
 class App(tk.Tk):
-    def __init__(self, cfg):
+    def __init__(self, cfg, principal=None):
         super().__init__()
         self.cfg = cfg
-        self.title(f"{cfg.title} · 课题2 学生管理系统")
+        self.principal = principal
+        self.logout_requested = False
+        role_text = "管理员" if principal is None or principal.is_admin else "学生"
+        self.title(f"{cfg.title} · 课题2 学生管理系统（{role_text}）")
         self.geometry(f"{cfg.window[0]}x{cfg.window[1]}")
         self.minsize(1060, 660)
 
@@ -1217,6 +1355,7 @@ class App(tk.Tk):
             ("课程", CoursesTab(self.notebook, self)),
             ("成绩", ScoresTab(self.notebook, self)),
             ("统计", StatsTab(self.notebook, self)),
+            ("用户", UsersTab(self.notebook, self)),
         ]
         for title, tab in self.tabs:
             self.notebook.add(tab, text=f"  {title}  ")
@@ -1229,6 +1368,11 @@ class App(tk.Tk):
         file_menu.add_separator()
         file_menu.add_command(label="退出", command=self.destroy)
         menubar.add_cascade(label="文件", menu=file_menu)
+
+        account_menu = tk.Menu(menubar, tearoff=0)
+        account_menu.add_command(label="修改密码", command=self.change_password)
+        account_menu.add_command(label="退出登录", command=self.logout)
+        menubar.add_cascade(label="账号", menu=account_menu)
 
         view_menu = tk.Menu(menubar, tearoff=0)
         self._theme_var = tk.IntVar(value=0 if self.theme.mode == "light" else 1)
@@ -1252,6 +1396,25 @@ class App(tk.Tk):
         self._theme_var.set(0 if mode == "light" else 1)
         self.set_status("已切换为" + ("浅色主题" if mode == "light" else "深色主题"))
 
+    def change_password(self):
+        fields = [
+            ("old", "原密码", "text", None),
+            ("new", "新密码", "text", None),
+            ("confirm", "确认新密码", "text", None),
+        ]
+
+        def submit(data):
+            if data["new"] != data["confirm"]:
+                raise ValidationError("两次输入的新密码不一致")
+            auth.change_password(self.cfg, self.principal, data["old"], data["new"])
+
+        return FormDialog(self, "修改密码", fields, submit,
+                          secret=("old", "new", "confirm"))
+
+    def logout(self):
+        self.logout_requested = True
+        self.destroy()
+
     def _about(self):
         messagebox.showinfo(
             "关于",
@@ -1262,9 +1425,12 @@ class App(tk.Tk):
         )
 
     def _on_tab_changed(self, _event=None):
-        index = self.notebook.index(self.notebook.select())
-        _title, tab = self.tabs[index]
-        tab.reload()
+        try:
+            index = self.notebook.index(self.notebook.select())
+            _title, tab = self.tabs[index]
+            tab.reload()
+        except Exception:  # noqa: BLE001 - 窗口销毁过程中的页签事件，忽略
+            pass
 
     def notify_changed(self) -> None:
         for _title, tab in self.tabs:
