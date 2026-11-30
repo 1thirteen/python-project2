@@ -6,7 +6,7 @@ import sqlite3
 
 from common import paging
 from common.errors import NotFoundError, ValidationError, translate_integrity
-from service import validation
+from service import auth, validation
 from store import connection, courses, scores, students
 
 
@@ -40,8 +40,9 @@ def list_scores(cfg, student_id=None, course_id=None, term=None, keyword: str = 
         return [dict(row) for row in rows]
 
 
-def save(cfg, student_id, course_id, term, score) -> str:
+def save(cfg, student_id, course_id, term, score, principal=None) -> str:
     """录入或修改一条成绩；返回 inserted / updated。"""
+    auth.ensure_admin(principal)
     sid = validation.integer(student_id, "学生", 1, 2 ** 31 - 1)
     cid = validation.integer(course_id, "课程", 1, 2 ** 31 - 1)
     term_text = validation.term(term)
@@ -53,8 +54,9 @@ def save(cfg, student_id, course_id, term, score) -> str:
         raise translate_integrity(exc) from None
 
 
-def save_by_codes(cfg, sno_text, cno_text, term, score) -> str:
+def save_by_codes(cfg, sno_text, cno_text, term, score, principal=None) -> str:
     """用业务编号录入：界面上填学号 + 课程号，比下拉框更适合上万条数据。"""
+    auth.ensure_admin(principal)
     sno = validation.sno(sno_text)
     cno = validation.text(cno_text, "课程号", max_len=10).upper()
     term_text = validation.term(term)
@@ -83,7 +85,8 @@ def roster(cfg, class_id, course_id, term: str) -> list[dict]:
         return [dict(row) for row in scores.roster(conn, class_id, course_id, term_text)]
 
 
-def batch_save(cfg, course_id, term, entries) -> dict:
+def batch_save(cfg, course_id, term, entries, principal=None) -> dict:
+    auth.ensure_admin(principal)
     """批量保存：entries 为 [(student_id, 成绩文本)]；空文本表示「这次不改」。
 
     整批一个事务，单行失败只记录错误、不影响其它行。
@@ -109,7 +112,8 @@ def batch_save(cfg, course_id, term, entries) -> dict:
     return {"saved": saved, "skipped": skipped, "errors": errors}
 
 
-def delete(cfg, student_id, course_id, term) -> None:
+def delete(cfg, student_id, course_id, term, principal=None) -> None:
+    auth.ensure_admin(principal)
     sid = validation.integer(student_id, "学生", 1, 2 ** 31 - 1)
     cid = validation.integer(course_id, "课程", 1, 2 ** 31 - 1)
     term_text = validation.term(term)

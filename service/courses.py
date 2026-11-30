@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 from common.errors import NotFoundError, ValidationError, translate_integrity
-from service import validation
+from service import auth, validation
 from store import connection, courses
 
 
@@ -45,7 +45,8 @@ def options(cfg) -> list[dict]:
         return [dict(row) for row in courses.options(conn)]
 
 
-def create(cfg, raw: dict) -> int:
+def create(cfg, raw: dict, principal=None) -> int:
+    auth.ensure_admin(principal)
     data = _normalize(raw, creating=True)
     try:
         with connection.session(cfg.db_path) as conn:
@@ -54,7 +55,8 @@ def create(cfg, raw: dict) -> int:
         raise translate_integrity(exc) from None
 
 
-def update(cfg, course_id: int, raw: dict) -> None:
+def update(cfg, course_id: int, raw: dict, principal=None) -> None:
+    auth.ensure_admin(principal)
     changes = _normalize(raw, creating=False)
     if not changes:
         return
@@ -66,8 +68,9 @@ def update(cfg, course_id: int, raw: dict) -> None:
         raise translate_integrity(exc) from None
 
 
-def delete(cfg, course_id: int) -> None:
+def delete(cfg, course_id: int, principal=None) -> None:
     """删除课程：相关成绩被级联删除。"""
+    auth.ensure_admin(principal)
     with connection.session(cfg.db_path) as conn:
         if courses.delete_course(conn, course_id) == 0:
             raise NotFoundError(f"课程不存在（course_id={course_id}）")

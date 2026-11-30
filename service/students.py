@@ -6,7 +6,7 @@ import sqlite3
 
 from common import paging
 from common.errors import NotFoundError, translate_integrity
-from service import validation
+from service import auth, validation
 from store import classes, connection, students
 
 OPTIONAL = ("birthday", "phone", "email", "class_id")
@@ -68,7 +68,8 @@ def get(cfg, student_id: int) -> dict:
         return dict(row)
 
 
-def create(cfg, raw: dict) -> int:
+def create(cfg, raw: dict, principal=None) -> int:
+    auth.ensure_admin(principal)
     data = normalize_payload(raw, creating=True)
     try:
         with connection.session(cfg.db_path) as conn:
@@ -77,7 +78,8 @@ def create(cfg, raw: dict) -> int:
         raise translate_integrity(exc) from None
 
 
-def update(cfg, student_id: int, raw: dict) -> None:
+def update(cfg, student_id: int, raw: dict, principal=None) -> None:
+    auth.ensure_admin(principal)
     changes = normalize_payload(raw, creating=False)
     if not changes:
         return
@@ -89,7 +91,8 @@ def update(cfg, student_id: int, raw: dict) -> None:
         raise translate_integrity(exc) from None
 
 
-def delete(cfg, student_id: int) -> None:
+def delete(cfg, student_id: int, principal=None) -> None:
+    auth.ensure_admin(principal)
     with connection.session(cfg.db_path) as conn:
         if students.delete_student(conn, student_id) == 0:
             raise NotFoundError(f"学生不存在（student_id={student_id}）")

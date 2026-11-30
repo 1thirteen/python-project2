@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 from common.errors import NotFoundError, translate_integrity
-from service import validation
+from service import auth, validation
 from store import classes, connection
 
 EDITABLE = ("class_name", "major", "grade", "head_teacher")
@@ -35,7 +35,8 @@ def list_classes(cfg, keyword: str = "", order: str = "grade",
         return [dict(row) for row in rows]
 
 
-def create(cfg, raw: dict) -> int:
+def create(cfg, raw: dict, principal=None) -> int:
+    auth.ensure_admin(principal)
     data = _normalize(raw, creating=True)
     try:
         with connection.session(cfg.db_path) as conn:
@@ -44,7 +45,8 @@ def create(cfg, raw: dict) -> int:
         raise translate_integrity(exc) from None
 
 
-def update(cfg, class_id: int, raw: dict) -> None:
+def update(cfg, class_id: int, raw: dict, principal=None) -> None:
+    auth.ensure_admin(principal)
     changes = _normalize(raw, creating=False)
     if not changes:
         return
@@ -56,8 +58,9 @@ def update(cfg, class_id: int, raw: dict) -> None:
         raise translate_integrity(exc) from None
 
 
-def delete(cfg, class_id: int) -> None:
+def delete(cfg, class_id: int, principal=None) -> None:
     """删除班级，班内学生的 class_id 会被置空（未分班）。"""
+    auth.ensure_admin(principal)
     with connection.session(cfg.db_path) as conn:
         if classes.delete_class(conn, class_id) == 0:
             raise NotFoundError(f"班级不存在（class_id={class_id}）")
