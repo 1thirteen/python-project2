@@ -52,4 +52,17 @@ INSERT INTO scores (student_id, course_id, term, score) VALUES
     (9,  2, '2025-2026-1', 79), (9,  3, '2025-2026-1', 85),
     (10, 2, '2025-2026-1', 73), (10, 3, '2025-2026-1', NULL);
 
+-- 登录账号：admin / admin123（管理员），20240101 / 123456、20240201 / 123456（学生端演示）
+-- 口令为 PBKDF2-HMAC-SHA256（12 万次迭代）的派生值，明文不落库
+INSERT INTO users (username, password_hash, role, student_id, display_name) VALUES
+    ('admin',
+     'pbkdf2_sha256$120000$63ac1058eaac93c6e62b795c01d479c5$029025ae8cf9b29e252bc73b0b7905c1d46384bfc956ab9a4c1fad6d7eb3d2da',
+     'admin', NULL, '系统管理员'),
+    ('20240101',
+     'pbkdf2_sha256$120000$37fe17e25c1b18ebc45b977c49c157d4$72d3833eeaaa3ab1b9aa02380b212f7a3da2509ba9b305008bdd2ac7e9735ef2',
+     'student', 1, '张伟'),
+    ('20240201',
+     'pbkdf2_sha256$120000$41cf6804d2b12b04d12bc6175816154a$34b4a8b4c34e87ed5d75a142501d4fd0fe56b8894f30231e1b427f31f904cb04',
+     'student', 4, '刘洋');
+
 COMMIT;

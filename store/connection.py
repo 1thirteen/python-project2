@@ -64,3 +64,36 @@ def table_exists(conn: sqlite3.Connection) -> bool:
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'students'"
     ).fetchone()
     return row is not None
+
+
+# 已有数据库升级用：schema.sql 是全新安装的权威定义，这里只补新增的表/索引
+MIGRATIONS = (
+    """
+    CREATE TABLE IF NOT EXISTS users (
+        user_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        username      TEXT    NOT NULL UNIQUE,
+        password_hash TEXT    NOT NULL,
+        role          TEXT    NOT NULL CHECK (role IN ('admin', 'student')),
+        student_id    INTEGER UNIQUE,
+        display_name  TEXT,
+        created_at    TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
+        last_login    TEXT,
+        FOREIGN KEY (student_id) REFERENCES students (student_id)
+            ON UPDATE CASCADE ON DELETE CASCADE
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_users_role ON users (role)",
+)
+
+
+def ensure_schema(db_path) -> None:
+    """给旧库补上后加的表（目前是 users），全新安装时由 schema.sql 建好。"""
+    if not Path(db_path).exists():
+        return
+    conn = connect(db_path)
+    try:
+        for statement in MIGRATIONS:
+            conn.execute(statement)
+        conn.commit()
+    finally:
+        conn.close()

@@ -5,6 +5,7 @@ BEGIN;
 DROP VIEW  IF EXISTS v_student_score;
 DROP VIEW  IF EXISTS v_course_stats;
 DROP VIEW  IF EXISTS v_student_avg;
+DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS scores;
 DROP TABLE IF EXISTS courses;
 DROP TABLE IF EXISTS students;
@@ -55,9 +56,25 @@ CREATE TABLE scores (
         ON UPDATE CASCADE ON DELETE CASCADE
 );
 
+-- 5. 账号表：管理员与学生的登录账号；学生账号绑定一名学生（可为空）
+--    口令用 PBKDF2-HMAC-SHA256 存储，格式：pbkdf2_sha256$迭代次数$盐$派生密钥
+CREATE TABLE users (
+    user_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT    NOT NULL UNIQUE,
+    password_hash TEXT    NOT NULL,
+    role          TEXT    NOT NULL CHECK (role IN ('admin', 'student')),
+    student_id    INTEGER UNIQUE,
+    display_name  TEXT,
+    created_at    TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
+    last_login    TEXT,
+    FOREIGN KEY (student_id) REFERENCES students (student_id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+);
+
 CREATE INDEX idx_students_class ON students (class_id);
 CREATE INDEX idx_students_name  ON students (name);
 CREATE INDEX idx_scores_course  ON scores  (course_id);
+CREATE INDEX idx_users_role     ON users   (role);
 
 -- 万行级数据的两条补充索引：
 -- 班级内按姓名排序 / 成绩按学期筛选，避免每次都对全表排序或扫描
