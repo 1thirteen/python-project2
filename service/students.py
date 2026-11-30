@@ -1,4 +1,4 @@
-﻿"""学生业务：校验、增删改查、异常翻译。"""
+"""学生业务：校验、增删改查、异常翻译。"""
 
 from __future__ import annotations
 
@@ -89,6 +89,21 @@ def update(cfg, student_id: int, raw: dict, principal=None) -> None:
                 raise NotFoundError(f"学生不存在（student_id={student_id}）")
     except sqlite3.IntegrityError as exc:
         raise translate_integrity(exc) from None
+
+
+def update_contact(cfg, principal, phone, email, student_id=None) -> None:
+    """学生修改自己的联系方式（电话 / 邮箱）；管理员可指定任意学生。"""
+    target = int(student_id) if student_id is not None else getattr(principal, "student_id", None)
+    if target is None:
+        raise NotFoundError("当前账号没有绑定学生")
+    auth.ensure_self_or_admin(principal, target)
+    changes = {
+        "phone": validation.phone(phone),
+        "email": validation.email(email),
+    }
+    with connection.session(cfg.db_path) as conn:
+        if students.update_student(conn, target, changes) == 0:
+            raise NotFoundError(f"学生不存在（student_id={target}）")
 
 
 def delete(cfg, student_id: int, principal=None) -> None:

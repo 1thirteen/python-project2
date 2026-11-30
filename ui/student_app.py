@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 from common.errors import AppError, ValidationError
 from service import auth, exports
 from service import scores as score_service
+from service import students as student_service
 from ui import theme as theme_mod
 from ui.tk_app import DataTable, FormDialog, PAD
 
@@ -36,7 +37,7 @@ class StudentApp(tk.Tk):
         self.status = ttk.Label(self, text="就绪", style="Status.TLabel", anchor="w")
         self.status.pack(side="bottom", fill="x")
 
-        notebook = ttk.Notebook(self)
+        notebook = self.notebook = ttk.Notebook(self)
         notebook.pack(fill="both", expand=True, padx=10, pady=(6, 6))
         self.grades_tab = GradesTab(notebook, self)
         self.profile_tab = ProfileTab(notebook, self)
@@ -147,6 +148,9 @@ class GradesTab(ttk.Frame):
         ttk.Button(bar, text="刷新", style="Accent.TButton",
                    command=self.reload).pack(side="left")
         ttk.Button(bar, text="导出 CSV", command=self.export_csv).pack(side="right")
+        ttk.Button(bar, text="导出 Excel", command=self.export_xlsx).pack(
+            side="right", padx=(0, 8)
+        )
         ttk.Button(bar, text="打印 / 预览", command=self.print_preview).pack(
             side="right", padx=(0, 8)
         )
@@ -216,6 +220,20 @@ class GradesTab(ttk.Frame):
             return
         messagebox.showinfo("导出完成", f"已写入 {target}", parent=self)
 
+    def export_xlsx(self):
+        path = filedialog.asksaveasfilename(
+            parent=self, title="导出成绩单（Excel）", defaultextension=".xlsx",
+            initialfile="我的成绩单.xlsx", filetypes=[("Excel 工作簿", "*.xlsx")],
+        )
+        if not path:
+            return
+        try:
+            target = exports.write_transcript_xlsx(self.cfg, self.student_id, path)
+        except OSError as exc:
+            messagebox.showerror("导出失败", str(exc), parent=self)
+            return
+        messagebox.showinfo("导出完成", f"已写入 {target}", parent=self)
+
     def print_preview(self):
         try:
             target = exports.write_transcript_html(
@@ -229,32 +247,65 @@ class GradesTab(ttk.Frame):
 
 
 class ProfileTab(ttk.Frame):
-    """个人信息：只读展示。"""
+    """个人信息：只读展示，联系方式可自己修改。"""
 
     def __init__(self, master, app: StudentApp):
         super().__init__(master, padding=PAD)
         self.app = app
-        profile = app.profile
-        fields = [
-            ("学号", profile["sno"]),
-            ("姓名", profile["name"]),
-            ("性别", profile["gender"]),
-            ("班级", profile["class_name"]),
-            ("出生日期", profile["birthday"] or "—"),
-            ("电话", profile["phone"] or "—"),
-            ("邮箱", profile["email"] or "—"),
-            ("入学日期", profile["enroll_date"]),
-            ("登录账号", app.principal.username),
-        ]
+        self.cfg = app.cfg
+        self._labels = {}
         box = ttk.Frame(self)
         box.pack(anchor="nw", pady=(6, 0))
-        for index, (label, value) in enumerate(fields):
+        for index, (key, label) in enumerate([
+            ("sno", "学号"), ("name", "姓名"), ("gender", "性别"),
+            ("class_name", "班级"), ("birthday", "出生日期"),
+            ("phone", "电话"), ("email", "邮箱"),
+            ("enroll_date", "入学日期"), ("username", "登录账号"),
+        ]):
             ttk.Label(box, text=label, style="Muted.TLabel", width=10).grid(
-                row=index, column=0, sticky="e", pady=6, padx=(0, 12)
+                row=index, column=0, sticky="e", pady=3, padx=(0, 12)
             )
-            ttk.Label(box, text=str(value), style="TLabel").grid(
-                row=index, column=1, sticky="w", pady=6
+            widget = ttk.Label(box, text="", style="TLabel")
+            widget.grid(row=index, column=1, sticky="w", pady=3)
+            self._labels[key] = widget
+
+        ttk.Button(self, text="修改联系方式", style="Accent.TButton",
+                   command=self.edit_contact).pack(anchor="w", pady=(10, 0))
+        ttk.Label(self, text="电话和邮箱可以自己维护，其它信息请联系管理员。",
+                  style="Muted.TLabel").pack(anchor="w", pady=(6, 0))
+        self.refresh()
+
+    def refresh(self):
+        profile = self.app.profile
+        values = {
+            "sno": profile["sno"], "name": profile["name"],
+            "gender": profile["gender"], "class_name": profile["class_name"],
+            "birthday": profile["birthday"] or "—",
+            "phone": profile["phone"] or "—", "email": profile["email"] or "—",
+            "enroll_date": profile["enroll_date"],
+            "username": self.app.principal.username,
+        }
+        for key, widget in self._labels.items():
+            widget.configure(text=str(values.get(key, "")))
+
+    def edit_contact(self):
+        profile = self.app.profile
+        fields = [
+            ("phone", "电话", "text", None),
+            ("email", "邮箱", "text", None),
+        ]
+        values = {"phone": profile["phone"] or "", "email": profile["email"] or ""}
+
+        def submit(data):
+            student_service.update_contact(
+                self.cfg, self.app.principal, data["phone"], data["email"]
             )
+            self.app.profile = student_service.get(self.cfg, profile["student_id"])
+            self.refresh()
+            messagebox.showinfo("已保存", "联系方式已更新", parent=self)
+
+        return FormDialog(self, "修改联系方式", fields, submit, values,
+                          subtitle="留空表示不填写")
 
     def apply_theme(self):
         return

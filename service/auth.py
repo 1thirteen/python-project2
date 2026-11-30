@@ -187,6 +187,57 @@ def delete_user(cfg, principal, user_id) -> None:
             raise NotFoundError("账号不存在")
 
 
+def bulk_create_student_accounts(cfg, principal, password: str = "123456",
+                                 class_id=None) -> dict:
+    """按学号批量生成学生账号；已有账号的学生跳过。
+
+    一批账号共用同一个初始口令哈希（同一随机盐），这样 1 万名学生也只需算一次；
+    初始口令属于一次性口令，学生首次登录后应自行修改。
+    """
+    ensure_admin(principal)
+    if len(str(password or "")) < PASSWORD_MIN:
+        raise ValidationError(f"初始密码至少 {PASSWORD_MIN} 位")
+    target_class = None
+    if class_id not in (None, "", "全部班级"):
+        try:
+            target_class = int(class_id)
+        except (TypeError, ValueError):
+            raise ValidationError("班级不合法") from None
+
+    created, skipped, errors = 0, 0, []
+    password_hash = hash_password(password)
+    with connection.session(cfg.db_path) as conn:
+        rows = student_store.list_students(conn)
+        if target_class is not None:
+            rows = [row for row in rows if row["class_id"] == target_class]
+        linked = {row[0] for row in conn.execute(
+            "SELECT student_id FROM users WHERE student_id IS NOT NULL"
+        )}
+        usernames = {row[0] for row in conn.execute("SELECT username FROM users")}
+        for student in rows:
+            if student["student_id"] in linked:
+                skipped += 1
+                continue
+            if student["sno"] in usernames:
+                errors.append((student["sno"], "用户名已被其他账号占用"))
+                continue
+            try:
+                user_store.create_user(conn, {
+                    "username": student["sno"],
+                    "password_hash": password_hash,
+                    "role": "student",
+                    "student_id": student["student_id"],
+                    "display_name": student["name"],
+                })
+                usernames.add(student["sno"])
+                created += 1
+            except sqlite3.IntegrityError as exc:
+                errors.append((student["sno"], str(exc)))
+    get_logger().info("批量生成学生账号：新建 %s，跳过 %s，失败 %s",
+                      created, skipped, len(errors))
+    return {"created": created, "skipped": skipped, "errors": errors}
+
+
 def change_password(cfg, principal, old_password, new_password) -> None:
     if principal is None:
         raise ValidationError("未登录，无法修改密码")

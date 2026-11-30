@@ -1,7 +1,8 @@
-"""表格读取：CSV 与 Excel（.xlsx）统一入口，只依赖标准库。
+"""表格读写：CSV 与 Excel（.xlsx）统一入口，只依赖标准库。
 
 .xlsx 本质是一个 zip 包：sharedStrings.xml 存文本，sheet1.xml 存单元格，
-这里只解析“第一行表头 + 后续数据行”的常见表格，够导入学生名册和成绩用。
+这里只解析“第一行表头 + 后续数据行”的常见表格，够导入学生名册和成绩用；
+导出时反过来拼一个最小工作簿（inlineStr + 数字单元格）。
 老式 .xls（二进制）无法用标准库解析，会给出明确提示。
 """
 
@@ -14,6 +15,7 @@ import re
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
+from xml.sax.saxutils import escape
 
 from common.errors import ValidationError
 
@@ -164,3 +166,96 @@ def _to_records(matrix: list[list[str]]) -> tuple[list[str], list[dict[str, str]
         values += [""] * (len(headers) - len(values))
         records.append(dict(zip(headers, values)))
     return headers, records
+
+
+# ---------------------------------------------------------------- 写 XLSX
+_CONTENT_TYPES = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+    '<Default Extension="xml" ContentType="application/xml"/>'
+    '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-'
+    'officedocument.spreadsheetml.sheet.main+xml"/>'
+    '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.'
+    'openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+    "</Types>"
+)
+
+_ROOT_RELS = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+    'relationships/officeDocument" Target="xl/workbook.xml"/>'
+    "</Relationships>"
+)
+
+_WORKBOOK = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+    '<sheets><sheet name="{name}" sheetId="1" r:id="rId1"/></sheets>'
+    "</workbook>"
+)
+
+_WORKBOOK_RELS = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+    'relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+    "</Relationships>"
+)
+
+
+def _column_name(index: int) -> str:
+    letters = ""
+    while index:
+        index, remainder = divmod(index - 1, 26)
+        letters = chr(ord("A") + remainder) + letters
+    return letters
+
+
+def _safe_sheet_name(name: str) -> str:
+    cleaned = re.sub(r"[\[\]:*?/\\]", "", str(name or "")).strip() or "Sheet1"
+    return cleaned[:31]
+
+
+def _cell_xml(reference: str, value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return f'<c r="{reference}" t="inlineStr"><is><t>{"TRUE" if value else "FALSE"}</t></is></c>'
+    if isinstance(value, (int, float)):
+        number = int(value) if isinstance(value, float) and value.is_integer() else value
+        return f'<c r="{reference}"><v>{number}</v></c>'
+    text = escape(str(value))
+    return (f'<c r="{reference}" t="inlineStr">'
+            f'<is><t xml:space="preserve">{text}</t></is></c>')
+
+
+def write_xlsx(path, headers, rows, sheet_name: str = "Sheet1") -> Path:
+    """把二维数据写成 .xlsx；数字保持数字类型，其余按文本写入。"""
+    target = Path(path)
+    if target.suffix.lower() not in (".xlsx", ".xlsm"):
+        target = target.with_suffix(".xlsx")
+    parts = [
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+        f'<worksheet xmlns="{NS_MAIN}"><sheetData>',
+    ]
+    matrix = [list(headers)] + [list(row) for row in rows]
+    for row_index, row in enumerate(matrix, start=1):
+        cells = [
+            _cell_xml(f"{_column_name(col_index)}{row_index}", value)
+            for col_index, value in enumerate(row, start=1)
+        ]
+        parts.append(f'<row r="{row_index}">{"".join(cells)}</row>')
+    parts.append("</sheetData></worksheet>")
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    name = escape(_safe_sheet_name(sheet_name), {'"': "&quot;"})
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", _CONTENT_TYPES)
+        archive.writestr("_rels/.rels", _ROOT_RELS)
+        archive.writestr("xl/workbook.xml", _WORKBOOK.format(name=name))
+        archive.writestr("xl/_rels/workbook.xml.rels", _WORKBOOK_RELS)
+        archive.writestr("xl/worksheets/sheet1.xml", "".join(parts))
+    return target

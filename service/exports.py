@@ -1,4 +1,4 @@
-"""导出：学生成绩单（CSV / 可打印 HTML）、当前列表 CSV。"""
+"""导出：学生成绩单、名册与成绩明细，支持 CSV / Excel(.xlsx) / 可打印 HTML。"""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import csv
 from pathlib import Path
 
 from service import scores as score_service
+from service import sheet
 from service import students as student_service
 
 
@@ -39,6 +40,26 @@ def write_scores_csv(cfg, path, **filters) -> Path:
     )
 
 
+def write_students_xlsx(cfg, path) -> Path:
+    rows = student_service.list_students(cfg)
+    body = [[r["sno"], r["name"], r["gender"], r["class_name"],
+             r["phone"] or "", r["email"] or "", r["enroll_date"]] for r in rows]
+    return sheet.write_xlsx(
+        path, ["学号", "姓名", "性别", "班级", "电话", "邮箱", "入学日期"], body,
+        sheet_name="学生名册",
+    )
+
+
+def write_scores_xlsx(cfg, path, **filters) -> Path:
+    rows = score_service.list_scores(cfg, **filters)
+    body = [[r["sno"], r["name"], r["class_name"], r["course"], r["term"],
+             "" if r["score"] is None else r["score"], r["pass_state"]] for r in rows]
+    return sheet.write_xlsx(
+        path, ["学号", "姓名", "班级", "课程", "学期", "成绩", "状态"], body,
+        sheet_name="成绩明细",
+    )
+
+
 def transcript_summary(cfg, student_id: int) -> dict:
     """成绩单的合计：已出分门数、学分、加权平均。"""
     rows = score_service.transcript(cfg, student_id)
@@ -47,6 +68,18 @@ def transcript_summary(cfg, student_id: int) -> dict:
     weighted = (round(sum(row["score"] * row["credit"] for row in graded) / credits, 2)
                 if credits else None)
     return {"rows": rows, "graded": len(graded), "credits": credits, "weighted": weighted}
+
+
+def write_transcript_xlsx(cfg, student_id: int, path) -> Path:
+    student = student_service.get(cfg, student_id)
+    summary = transcript_summary(cfg, student_id)
+    body = [[student["sno"], student["name"], row["course"], row["term"],
+             row["credit"], "" if row["score"] is None else row["score"],
+             row["pass_state"]] for row in summary["rows"]]
+    return sheet.write_xlsx(
+        path, ["学号", "姓名", "课程", "学期", "学分", "成绩", "状态"], body,
+        sheet_name="成绩单",
+    )
 
 
 def write_transcript_csv(cfg, student_id: int, path) -> Path:

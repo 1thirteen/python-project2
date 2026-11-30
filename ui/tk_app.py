@@ -458,7 +458,8 @@ class StudentsTab(BaseTab):
         export = ttk.Menubutton(bar, text="导入导出")
         export_menu = tk.Menu(export, tearoff=0)
         export_menu.add_command(label="导入学生表格（CSV / Excel）…", command=self.import_csv)
-        export_menu.add_command(label="导出当前筛选 CSV…", command=self.export_csv)
+        export_menu.add_command(label="导出学生名册 CSV…", command=self.export_csv)
+        export_menu.add_command(label="导出学生名册 Excel…", command=self.export_xlsx)
         export_menu.add_separator()
         export_menu.add_command(label="保存导入模板…", command=self.save_template)
         export["menu"] = export_menu
@@ -624,6 +625,20 @@ class StudentsTab(BaseTab):
             return
         try:
             target = exports.write_students_csv(self.cfg, path)
+        except OSError as exc:
+            messagebox.showerror("导出失败", str(exc), parent=self)
+            return
+        messagebox.showinfo("导出完成", f"已写入 {target}", parent=self)
+
+    def export_xlsx(self):
+        path = filedialog.asksaveasfilename(
+            parent=self, title="导出学生名册（Excel）", defaultextension=".xlsx",
+            initialfile="学生名册.xlsx", filetypes=[("Excel 工作簿", "*.xlsx")],
+        )
+        if not path:
+            return
+        try:
+            target = exports.write_students_xlsx(self.cfg, path)
         except OSError as exc:
             messagebox.showerror("导出失败", str(exc), parent=self)
             return
@@ -860,6 +875,7 @@ class ScoresTab(BaseTab):
         export_menu = tk.Menu(export, tearoff=0)
         export_menu.add_command(label="导入成绩表格（CSV / Excel）…", command=self.import_csv)
         export_menu.add_command(label="导出当前筛选 CSV…", command=self.export_csv)
+        export_menu.add_command(label="导出当前筛选 Excel…", command=self.export_xlsx)
         export["menu"] = export_menu
         export.pack(side="right")
 
@@ -1031,6 +1047,27 @@ class ScoresTab(BaseTab):
         term = self.term_box.get()
         try:
             target = exports.write_scores_csv(
+                self.cfg, path,
+                course_id=self._courses.get(self.course_box.get() or "全部课程"),
+                term=None if term in ("", "全部学期") else term,
+                keyword=self.keyword.get().strip(),
+                only_missing=bool(self.missing.get()),
+            )
+        except OSError as exc:
+            messagebox.showerror("导出失败", str(exc), parent=self)
+            return
+        messagebox.showinfo("导出完成", f"已写入 {target}", parent=self)
+
+    def export_xlsx(self):
+        path = filedialog.asksaveasfilename(
+            parent=self, title="导出成绩（Excel）", defaultextension=".xlsx",
+            initialfile="成绩明细.xlsx", filetypes=[("Excel 工作簿", "*.xlsx")],
+        )
+        if not path:
+            return
+        term = self.term_box.get()
+        try:
+            target = exports.write_scores_xlsx(
                 self.cfg, path,
                 course_id=self._courses.get(self.course_box.get() or "全部课程"),
                 term=None if term in ("", "全部学期") else term,
@@ -1229,6 +1266,8 @@ class UsersTab(BaseTab):
             side="left", padx=6
         )
         ttk.Button(bottom, text="删除", command=self.delete).pack(side="left")
+        ttk.Button(bottom, text="批量生成学生账号",
+                   command=self.bulk_generate).pack(side="left", padx=6)
         self.count_label = ttk.Label(bottom, text="", style="Muted.TLabel")
         self.count_label.pack(side="left", padx=12)
 
@@ -1315,6 +1354,35 @@ class UsersTab(BaseTab):
         return FormDialog(self, f"重置密码 · {name}", fields,
                           lambda data: self.guarded(submit, data),
                           secret=("password",))
+
+    def bulk_generate(self):
+        classes = [("", "全部班级")] + [
+            (str(row["class_id"]), row["class_name"])
+            for row in student_service.class_options(self.cfg)
+        ]
+        fields = [
+            ("password", "初始密码", "text", None),
+            ("class_id", "范围", "combo", classes),
+        ]
+
+        def submit(data):
+            result = auth.bulk_create_student_accounts(
+                self.cfg, self.principal, data["password"], data["class_id"]
+            )
+            message = f"新建 {result['created']} 个账号，跳过 {result['skipped']} 个已有账号"
+            if result["errors"]:
+                detail = "\n".join(f"{sno}：{msg}" for sno, msg in result["errors"][:6])
+                message += f"\n\n{len(result['errors'])} 个失败：\n{detail}"
+                messagebox.showwarning("批量生成完成", message, parent=self)
+            else:
+                messagebox.showinfo("批量生成完成", message, parent=self)
+
+        return FormDialog(
+            self, "批量生成学生账号", fields,
+            lambda data: self.guarded(submit, data),
+            {"password": "123456", "class_id": ""}, secret=("password",),
+            subtitle="用户名 = 学号；已绑定账号的学生会自动跳过",
+        )
 
     def delete(self):
         user_id = self.require_selection("请先选中一个账号")

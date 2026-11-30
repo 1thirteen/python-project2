@@ -9,6 +9,7 @@ from pathlib import Path
 
 from common import tablefmt
 from common.errors import AppError
+from service import auth
 from service import classes as class_service
 from service import courses as course_service
 from service import exports
@@ -114,8 +115,11 @@ def cmd_students_template(cfg, args) -> int:
 
 def cmd_students_transcript(cfg, args) -> int:
     path = Path(args.out)
-    if path.suffix.lower() in (".html", ".htm"):
+    suffix = path.suffix.lower()
+    if suffix in (".html", ".htm"):
         target = exports.write_transcript_html(cfg, args.student_id, path)
+    elif suffix in (".xlsx", ".xlsm"):
+        target = exports.write_transcript_xlsx(cfg, args.student_id, path)
     else:
         target = exports.write_transcript_csv(cfg, args.student_id, path)
     print(f"成绩单已写入 {target}")
@@ -278,9 +282,38 @@ def cmd_stats_ranking(cfg, args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- users
+def cmd_users_list(cfg, args) -> int:
+    rows = auth.list_users(cfg, None, keyword=args.keyword or "")
+    _show(rows, ["用户名", "角色", "绑定学生", "显示名", "创建时间", "最后登录"],
+          ["username", "role", "sno", "display_name", "created_at", "last_login"])
+    return 0
+
+
+def cmd_users_batch(cfg, args) -> int:
+    result = auth.bulk_create_student_accounts(cfg, None, args.password, args.class_id)
+    print(f"新建 {result['created']} 个账号，跳过 {result['skipped']} 个已有账号")
+    if result["errors"]:
+        print(f"{len(result['errors'])} 个失败：")
+        for sno, message in result["errors"][:10]:
+            print(f"  {sno}：{message}")
+        return 1
+    return 0
+
+
 # ---------------------------------------------------------------- export
 def cmd_export(cfg, args) -> int:
     target = Path(args.out).expanduser().resolve()
+    if target.suffix.lower() in (".xlsx", ".xlsm"):
+        if args.what == "students":
+            exports.write_students_xlsx(cfg, target)
+            count = len(student_service.list_students(cfg))
+        else:
+            exports.write_scores_xlsx(cfg, target)
+            count = len(score_service.list_scores(cfg))
+        _ok(f"已导出 {count} 行 -> {target}")
+        return 0
+
     if args.what == "students":
         rows = student_service.list_students(cfg)
         headers = ["sno", "name", "gender", "class_name", "birthday", "phone", "email",
@@ -463,8 +496,21 @@ def build_parser() -> argparse.ArgumentParser:
         p = tsub.add_parser(name, help=help_text)
         p.set_defaults(func=func)
 
+    # users
+    users = sub.add_parser("users", help="账号管理（管理员）")
+    usub = users.add_subparsers(dest="action", required=True)
+
+    p = usub.add_parser("list", help="账号列表")
+    p.add_argument("--keyword")
+    p.set_defaults(func=cmd_users_list)
+
+    p = usub.add_parser("batch", help="按学号批量生成学生账号")
+    p.add_argument("--password", default="123456", help="初始密码，默认 123456")
+    p.add_argument("--class-id", type=int, help="只生成某个班级")
+    p.set_defaults(func=cmd_users_batch)
+
     # export
-    export = sub.add_parser("export", help="导出 CSV")
+    export = sub.add_parser("export", help="导出 CSV / Excel")
     export.add_argument("--what", choices=["students", "scores"], default="students")
     export.add_argument("--out", required=True)
     export.set_defaults(func=cmd_export)
