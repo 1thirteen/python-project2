@@ -24,7 +24,7 @@ class GuiSmokeTest(unittest.TestCase):
             app = App(cfg)
             try:
                 names = [title for title, _tab in app.tabs]
-                self.assertEqual(names, ["学生", "班级", "课程", "成绩", "统计"])
+                self.assertEqual(names, ["学生", "班级", "课程", "成绩", "统计", "用户"])
 
                 students = app.tabs[0][1]
                 self.assertEqual(len(students.table.tree.get_children()), 10)
@@ -135,6 +135,67 @@ class GuiSmokeTest(unittest.TestCase):
             finally:
                 if dialog is not None:
                     dialog._close()
+                app.destroy()
+
+    def test_login_window(self):
+        from ui.login import LoginWindow
+        from tests.support import TempDatabase
+
+        def safe_destroy(window):
+            try:
+                window.destroy()
+            except Exception:  # noqa: BLE001 - 登录成功后窗口已自行销毁
+                pass
+
+        with TempDatabase() as cfg:
+            window = LoginWindow(cfg)
+            try:
+                window.user.insert(0, "admin")
+                window.password.insert(0, "admin123")
+                window.submit()
+                self.assertIsNotNone(window.principal)
+                self.assertTrue(window.principal.is_admin)
+            finally:
+                safe_destroy(window)
+
+            window = LoginWindow(cfg)
+            try:
+                window.user.insert(0, "20240101")
+                window.password.insert(0, "wrong")
+                window.submit()
+                self.assertIsNone(window.principal)
+                self.assertIn("用户名或密码错误", window.error.cget("text"))
+            finally:
+                safe_destroy(window)
+
+    def test_student_app(self):
+        from service import auth
+        from ui.student_app import StudentApp
+        from tests.support import TempDatabase
+
+        with TempDatabase() as cfg:
+            principal = auth.login(cfg, "20240101", "123456")
+            app = StudentApp(cfg, principal)
+            try:
+                self.assertEqual(app.profile["name"], "张伟")
+                self.assertEqual(len(app.grades_tab.table.tree.get_children()), 5)
+                self.assertIn("加权平均", app.grades_tab.summary.cget("text"))
+            finally:
+                app.destroy()
+
+    def test_users_tab_lists_accounts(self):
+        from ui.tk_app import App
+        from tests.support import TempDatabase
+
+        with TempDatabase() as cfg:
+            app = App(cfg)
+            try:
+                users = app.tabs[5][1]
+                self.assertEqual(len(users.table.tree.get_children()), 3)
+                values = users.table.tree.item("1")["values"]
+                self.assertEqual(values[0], "admin")
+                self.assertEqual(values[1], "管理员")
+            finally:
                 app.destroy()
 
 

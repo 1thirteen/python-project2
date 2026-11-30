@@ -25,10 +25,10 @@ class SchemaTest(unittest.TestCase):
             # AUTOINCREMENT 会额外创建内部表 sqlite_sequence
             self.assertIn("sqlite_sequence", kinds["table"])
             self.assertEqual(kinds["table"] - {"sqlite_sequence"},
-                             {"classes", "students", "courses", "scores"})
+                             {"classes", "students", "courses", "scores", "users"})
             self.assertEqual(kinds["view"], {"v_student_score", "v_course_stats", "v_student_avg"})
             self.assertEqual(kinds["trigger"], {"trg_scores_touch"})
-            self.assertEqual(len(kinds["index"]), 9)   # 4 个自动 + 5 个手工
+            self.assertEqual(len(kinds["index"]), 12)   # 6 个自动 + 6 个手工
         finally:
             conn.close()
 
