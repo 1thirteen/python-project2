@@ -1,4 +1,7 @@
-"""CSV 导入：学生名册、成绩明细；逐行报错，不影响其它行。"""
+"""表格导入：学生名册、成绩明细，支持 CSV 与 Excel（.xlsx）。
+
+逐行处理、逐行报错，失败行不影响其它行；表头支持中文或英文字段名。
+"""
 
 from __future__ import annotations
 
@@ -8,6 +11,7 @@ from pathlib import Path
 
 from common.errors import NotFoundError, ValidationError, translate_integrity
 from common.log import get as get_logger
+from service import auth, sheet
 from service import students as student_service
 from service import validation
 from store import classes as class_store
@@ -33,19 +37,17 @@ SCORE_TEMPLATE = ["学号", "课程号", "学期", "成绩"]
 
 
 def _read(path, columns) -> tuple[list[tuple[int, dict]], dict]:
-    text = Path(path).read_text(encoding="utf-8-sig")
-    reader = csv.DictReader(text.splitlines())
-    headers = reader.fieldnames or []
+    headers, records = sheet.read_records(path)
     mapping = {}
     for header in headers:
         target = columns.get(header.strip())
         if target:
             mapping[header] = target
     if not mapping:
-        raise ValidationError("CSV 没有可识别的列，请参考模板")
+        raise ValidationError("表格没有可识别的列，请参考导入模板")
     rows = []
-    for index, raw in enumerate(reader, start=2):   # 第 1 行是表头
-        row = {target: (raw.get(header) or "").strip()
+    for index, record in enumerate(records, start=2):   # 第 1 行是表头
+        row = {target: (record.get(header) or "").strip()
                for header, target in mapping.items()}
         if not any(row.values()):
             continue
@@ -53,11 +55,12 @@ def _read(path, columns) -> tuple[list[tuple[int, dict]], dict]:
     return rows, mapping
 
 
-def import_students(cfg, path) -> dict:
+def import_students(cfg, path, principal=None) -> dict:
     """导入学生；返回 inserted / errors / total。"""
+    auth.ensure_admin(principal)
     rows, mapping = _read(path, STUDENT_COLUMNS)
     if "sno" not in mapping.values() or "name" not in mapping.values():
-        raise ValidationError("学生 CSV 至少要有「学号」「姓名」两列")
+        raise ValidationError("学生表至少要有「学号」「姓名」两列")
 
     inserted, errors = 0, []
     with connection.session(cfg.db_path) as conn:
@@ -69,7 +72,7 @@ def import_students(cfg, path) -> dict:
                 "sno": row.get("sno", ""),
                 "name": row.get("name", ""),
                 "gender": row.get("gender", ""),
-                "birthday": row.get("birthday", ""),
+                "birthday": sheet.excel_date(row.get("birthday", "")),
                 "phone": row.get("phone", ""),
                 "email": row.get("email", ""),
                 "class_id": None,
@@ -91,12 +94,13 @@ def import_students(cfg, path) -> dict:
     return {"inserted": inserted, "errors": errors, "total": len(rows)}
 
 
-def import_scores(cfg, path) -> dict:
+def import_scores(cfg, path, principal=None) -> dict:
     """导入成绩；学号 / 课程号 都要已存在，成绩留空表示未录入。"""
+    auth.ensure_admin(principal)
     rows, mapping = _read(path, SCORE_COLUMNS)
     missing = {"sno", "cno", "term"} - set(mapping.values())
     if missing:
-        raise ValidationError("成绩 CSV 至少要有「学号」「课程号」「学期」三列")
+        raise ValidationError("成绩表至少要有「学号」「课程号」「学期」三列")
 
     saved, errors = 0, []
     with connection.session(cfg.db_path) as conn:

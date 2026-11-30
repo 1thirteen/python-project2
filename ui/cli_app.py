@@ -346,7 +346,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_students_show)
 
     p = ssub.add_parser("import", help="从 CSV 批量导入学生")
-    p.add_argument("--file", required=True, help="CSV 路径（列：学号,姓名,性别,班级,电话,邮箱,出生日期）")
+    p.add_argument("--file", required=True,
+                   help="表格路径（CSV / Excel；列：学号,姓名,性别,班级,电话,邮箱,出生日期）")
     p.set_defaults(func=cmd_students_import)
 
     p = ssub.add_parser("template", help="导出学生导入模板")
@@ -446,7 +447,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_scores_delete)
 
     p = ssub2.add_parser("import", help="从 CSV 批量导入成绩")
-    p.add_argument("--file", required=True, help="CSV 路径（列：学号,课程号,学期,成绩）")
+    p.add_argument("--file", required=True,
+                   help="表格路径（CSV / Excel；列：学号,课程号,学期,成绩）")
     p.set_defaults(func=cmd_scores_import)
 
     # stats
