@@ -1,9 +1,11 @@
-# python-project2
+﻿# python-project2
 
 《挑战课题—Python 编程》课题 II：**数据库编程 —— 基于 Python 的管理信息系统设计**。
 
 选题《学生管理系统》：Python 标准库 `sqlite3` + Tkinter，零第三方依赖，一个命令即可建库运行。
 支持万行级数据的分页浏览、批量录入、CSV 导入导出、浅色 / 深色主题。
+
+配套材料：数据库说明 [docs/课题2-数据库内容说明.md](docs/课题2-数据库内容说明.md)、设计报告 [docs/课题2-学生管理系统-设计报告.docx](docs/课题2-学生管理系统-设计报告.docx)。
 
 ![学生列表](docs/figures/gui-学生.png)
 
@@ -95,8 +97,8 @@ python-project2/
 │  ├─ tk_app.py            五页签界面、分页器、表单弹窗、批量录入
 │  └─ cli_app.py           argparse 子命令 + 等宽表格输出
 ├─ tools/benchmark.py      万行级基准：造数据、测分页、看执行计划
-├─ tests/                  105 个单元测试（标准库 unittest）
-└─ docs/                   数据库说明文档与界面截图
+├─ tests/                  106 个单元测试（标准库 unittest）
+└─ docs/                   数据库说明、设计报告与界面截图
 ```
 
 ## 数据模型
@@ -140,7 +142,7 @@ python tools/benchmark.py --students 10000
 python -m unittest discover -s tests -t .
 ```
 
-105 个用例：建表与约束、外键级联、触发器、三个视图的统计口径、分页边界、CSV 导入逐行报错、
+106 个用例：建表与约束、外键级联、触发器、三个视图的统计口径、分页边界、CSV 导入逐行报错、
 成绩单导出、批量录入、命令行输出、图形界面冒烟（无图形环境自动跳过）。
 
 ## 约定
