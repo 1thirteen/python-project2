@@ -1,50 +1,63 @@
-﻿# python-project2
+# python-project2
 
 《挑战课题—Python 编程》课题 II：**数据库编程 —— 基于 Python 的管理信息系统设计**。
 
 选题《学生管理系统》：Python 标准库 `sqlite3` + Tkinter，零第三方依赖，一个命令即可建库运行。
-支持万行级数据的分页浏览、批量录入、CSV 导入导出、浅色 / 深色主题。
+支持管理员 / 学生双角色登录、万行级数据的分页浏览、批量录入、Excel / CSV 导入导出、浅色 / 深色主题。
 
 配套材料：数据库说明 [docs/课题2-数据库内容说明.md](docs/课题2-数据库内容说明.md)、设计报告 [docs/课题2-学生管理系统-设计报告.docx](docs/课题2-学生管理系统-设计报告.docx)。
 
-![学生列表](docs/figures/gui-学生.png)
+![登录](docs/figures/gui-登录.png)
 
 ## 能做什么
 
+- **登录与角色**：启动先登录，管理员进入管理端（六个页签），学生进入学生端（两个只读页签）
 - **浏览 / 搜索 / 排序**：按学号、姓名、电话模糊搜索，按班级筛选，点表头排序
 - **分页**：每页 20 / 50 / 100 / 200 条可选，1 万学生下单页查询 1–3 ms
 - **增删改**：学生、班级、课程、成绩四类数据都能在界面上增删改
 - **成绩录入**：按「学号 + 课程号 + 学期」单条录入，留空表示「未录入」
 - **批量录入**：选「班级 + 课程 + 学期」，一张表里一次填完整班成绩
-- **CSV 导入导出**：学生名册、成绩明细都可导入导出，逐行报错不中断
-- **成绩单**：单个学生导出 CSV，或生成可打印 HTML（浏览器里 Ctrl+P）
+- **Excel / CSV 导入**：`.xlsx`、`.xlsm`、`.csv` 都能导入学生名册与成绩，逐行报错不中断
+- **Excel / CSV 导出**：学生名册、成绩明细、个人成绩单都能导出为 CSV 或 Excel（.xlsx）
+- **成绩单**：可打印 HTML（浏览器里 Ctrl+P）
+- **账号管理**：管理员可新增账号、绑定学生、重置密码、删除账号、按学号批量生成学生账号
+- **学生端**：查看本人成绩与个人信息，可修改电话 / 邮箱、修改密码
 - **统计报表**：班级人数与平均分、每门课的均分/最高/最低/及格率、加权平均分排行
 - **深色模式**：菜单「视图 → 深色主题」，偏好记在 `data/ui.json`
 - **两种界面**：Tkinter 图形界面（默认）与命令行界面，共用同一套业务层
 
-| 页签 | 说明 |
-| ---- | ---- |
-| 学生 | 搜索、班级筛选、排序、分页、成绩单、CSV 导入导出 |
-| 班级 | 班级增删改，显示每班人数 |
-| 课程 | 课程增删改，显示成绩条数 |
-| 成绩 | 按学生 / 课程 / 学期筛选，只看未录入，批量录入 |
-| 统计 | 班级概览、课程统计、加权排行 |
+### 默认演示账号
 
-![成绩](docs/figures/gui-成绩.png)
-![统计](docs/figures/gui-统计.png)
+| 用户名 | 密码 | 角色 | 说明 |
+| ------ | ---- | ---- | ---- |
+| `admin` | `admin123` | 管理员 | 管理端全部功能 + 账号管理 |
+| `20240101` | `123456` | 学生 | 张伟，只能看本人信息与成绩 |
+| `20240201` | `123456` | 学生 | 刘洋，同上 |
 
-深色主题与批量录入：
+口令用 PBKDF2-HMAC-SHA256（12 万次迭代 + 随机盐）存储，库里没有明文；改密码走「账号 → 修改密码」。
 
-![深色主题](docs/figures/gui-深色.png)
-![批量录入](docs/figures/gui-批量录入.png)
+## 角色与权限
+
+| 能力 | 管理员 | 学生 |
+| ---- | ------ | ---- |
+| 学生 / 班级 / 课程 / 成绩的增删改 | 是 | 否 |
+| 查看全部学生与成绩 | 是 | 仅本人 |
+| 成绩单导出 / 打印 | 是 | 是 |
+| 统计报表 | 是 | 仅本人成绩汇总 |
+| 账号管理（新增 / 重置 / 批量生成） | 是 | 否 |
+| 修改本人联系方式 | 是 | 是 |
+| 修改密码 | 是 | 是 |
+
+权限在业务层校验（`service/auth.py` 的 `ensure_admin` / `ensure_self_or_admin`），不是只靠隐藏按钮；
+学生端没有成绩录入、导入导出学生等写入口，直接调用写函数会被拒绝。
 
 ## 快速开始
 
 ```powershell
-# 1) 建库并灌入示例数据（3 个班 / 10 名学生 / 5 门课 / 41 条成绩）
+# 1) 建库并灌入示例数据（3 个班 / 10 名学生 / 5 门课 / 41 条成绩 / 3 个账号）
 python main.py init --reset
 
-# 2) 图形界面
+# 2) 图形界面（启动后先登录）
 python main.py
 
 # 3) 命令行界面
@@ -56,6 +69,7 @@ python main.py cli stats courses
 ```
 
 `python main.py cli -h` 查看全部子命令。退出码：`0` 成功，`1` 业务错误（如学号重复），`2` 参数或配置错误。
+命令行不需要登录，直接以管理员身份执行。
 
 常用命令行操作：
 
@@ -64,16 +78,44 @@ python main.py cli students add --sno 20260301 --name 林小满 --gender 女 --c
 python main.py cli students edit 11 --phone 13800000010
 python main.py cli students show 3                     # 成绩单
 python main.py cli students delete 11                  # 成绩级联删除
-python main.py cli students import --file 学生.csv      # 批量导入（列：学号,姓名,性别,班级,...）
-python main.py cli students transcript 3 --out 成绩单.html
+
+python main.py cli students import --file 学生名册.xlsx  # 支持 .xlsx / .xlsm / .csv
+python main.py cli scores import --file 成绩.xlsx
+python main.py cli students transcript 3 --out 成绩单.xlsx   # .csv / .xlsx / .html
 
 python main.py cli scores set --student-id 3 --course-id 1 --term 2024-2025-1 --score 65
 python main.py cli scores list --missing               # 只看未录入
-python main.py cli scores import --file 成绩.csv        # 列：学号,课程号,学期,成绩
-python main.py cli export --what scores --out scores.csv
+python main.py cli export --what students --out 学生名册.xlsx
+python main.py cli export --what scores --out 成绩明细.csv
+
+python main.py cli users list                          # 账号列表
+python main.py cli users batch --password abc123       # 按学号批量生成学生账号
+python main.py cli users batch --password abc123 --class-id 2
 ```
 
-CSV 表头支持中文或英文字段名；图形界面里「导入导出 → 保存导入模板」可以生成一份照填即可的模板。
+## 数据导入导出
+
+- **学生表头**：`学号, 姓名, 性别, 班级, 电话, 邮箱, 出生日期`（中文或英文字段名均可，至少要有学号和姓名）
+- **成绩表头**：`学号, 课程号, 学期, 成绩`（成绩留空表示未录入）
+- **Excel**：`.xlsx` / `.xlsm`，只读第一张工作表；日期序列号自动转 `YYYY-MM-DD`
+- **CSV**：自动识别 UTF-8 / GBK / UTF-16，也兼容制表符分隔
+- 逐行报错：失败行给出「第几行 + 原因」，其它行照常入库
+- 旧式 `.xls` 不支持，会提示另存为 `.xlsx` 或 `.csv`
+- 图形界面「导入导出 → 保存导入模板」可生成 CSV 模板；导出 Excel 时数字保持数字类型
+
+## 截图
+
+| 管理员「用户」页签 | 学生端「我的成绩」 |
+| --- | --- |
+| ![用户](docs/figures/gui-用户.png) | ![学生端成绩](docs/figures/gui-学生端-成绩.png) |
+
+| 学生端「个人信息」 | 深色主题 |
+| --- | --- |
+| ![学生端信息](docs/figures/gui-学生端-信息.png) | ![深色](docs/figures/gui-深色.png) |
+
+| 成绩列表 | 统计报表 |
+| --- | --- |
+| ![成绩](docs/figures/gui-成绩.png) | ![统计](docs/figures/gui-统计.png) |
 
 ## 目录结构
 
@@ -82,22 +124,27 @@ python-project2/
 ├─ main.py                 统一入口：init / GUI / CLI
 ├─ config.json             数据库路径、分页大小、窗口尺寸、主题
 ├─ db/
-│  ├─ schema.sql           4 张表 + 3 个视图 + 触发器 + 5 个索引
-│  └─ seed.sql             示例数据（含 NULL、不及格、跨学期等边界样本）
+│  ├─ schema.sql           5 张表 + 3 个视图 + 触发器 + 索引
+│  └─ seed.sql             示例数据与演示账号（含 NULL、不及格、跨学期等边界样本）
 ├─ common/                 配置、异常、日志、分页计算、终端表格
 ├─ store/                  数据访问层：只写 SQL，不校验、不弹窗
 │  ├─ connection.py        连接、事务、建库（每个连接都开外键）
+│  ├─ users.py             账号表 SQL
 │  ├─ students.py / classes.py / courses.py / scores.py
-├─ service/                业务层：校验、异常翻译、统计口径
-│  ├─ imports.py           CSV 导入（逐行报错）
-│  ├─ exports.py           名册/成绩/成绩单导出、可打印 HTML
+├─ service/                业务层：校验、异常翻译、统计口径、权限
+│  ├─ auth.py              口令哈希、登录、角色权限、账号管理
+│  ├─ sheet.py             CSV / Excel 读写（标准库实现）
+│  ├─ imports.py           表格导入（逐行报错）
+│  ├─ exports.py           名册/成绩/成绩单导出（CSV / Excel / HTML）
 │  └─ reports.py           班级、课程、排行统计
 ├─ ui/
 │  ├─ theme.py             浅色 / 深色两套 ttk 样式
-│  ├─ tk_app.py            五页签界面、分页器、表单弹窗、批量录入
+│  ├─ login.py             登录窗口与角色分发
+│  ├─ tk_app.py            管理端六页签、分页器、表单弹窗、批量录入
+│  ├─ student_app.py       学生端只读界面（成绩 / 个人信息）
 │  └─ cli_app.py           argparse 子命令 + 等宽表格输出
 ├─ tools/benchmark.py      万行级基准：造数据、测分页、看执行计划
-├─ tests/                  106 个单元测试（标准库 unittest）
+├─ tests/                  157 个单元测试（标准库 unittest）
 └─ docs/                   数据库说明、设计报告与界面截图
 ```
 
@@ -106,13 +153,16 @@ python-project2/
 ```
 classes 1 ──< students 1 ──< scores >── 1 courses
    (班级)        (学生)         (成绩)        (课程)
+
+users: username / role / student_id → students（唯一、可空）
 ```
 
 - `scores` 用复合主键 `(student_id, course_id, term)`：同一学生同一门课重修时靠学期区分，重复录入会被数据库拦下
 - 成绩允许 NULL：区分「还没考」与「考了 0 分」，聚合时自动跳过
-- 删班级 → 学生 `class_id` 置 NULL（未分班）；删学生 / 删课程 → 成绩级联删除
+- 删班级 → 学生 `class_id` 置 NULL（未分班）；删学生 / 删课程 → 成绩级联删除；删学生 → 其账号级联删除
 - 改成绩由触发器自动刷新 `updated_at`
 - SQLite 外键默认关闭，`store/connection.py` 在每个连接上显式 `PRAGMA foreign_keys = ON`
+- 旧数据库启动时自动补建 `users` 表；没有管理员时自动补默认管理员 `admin / admin123`
 
 完整字段、约束、ER 图与查询示例见 [docs/课题2-数据库内容说明.md](docs/课题2-数据库内容说明.md)。
 
@@ -142,8 +192,9 @@ python tools/benchmark.py --students 10000
 python -m unittest discover -s tests -t .
 ```
 
-106 个用例：建表与约束、外键级联、触发器、三个视图的统计口径、分页边界、CSV 导入逐行报错、
-成绩单导出、批量录入、命令行输出、图形界面冒烟（无图形环境自动跳过）。
+157 个用例：建表与约束、外键级联、触发器、三个视图的统计口径、分页边界、CSV / Excel 导入逐行报错、
+成绩单导出、批量录入、登录与越权拦截、账号管理、批量生成账号、联系方式修改、命令行输出、
+图形界面冒烟（无图形环境自动跳过）。
 
 ## 约定
 
