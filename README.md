@@ -165,7 +165,7 @@ users: username / role / student_id → students（唯一、可空）
 - SQLite 外键默认关闭，`store/connection.py` 在每个连接上显式 `PRAGMA foreign_keys = ON`
 - 旧数据库启动时自动补建 `users` 表；没有管理员时自动补默认管理员 `admin / admin123`
 
-完整字段、约束与示例数据见 `db/schema.sql` 与 `db/seed.sql`；设计报告与数据库说明单独提交，不在本压缩包内。
+完整字段、约束与示例数据见 `db/schema.sql` 与 `db/seed.sql`；设计报告单独提交，不在本压缩包内。
 
 ## 性能：万行级实测
 
