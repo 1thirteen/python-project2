@@ -5,9 +5,9 @@
 选题《学生管理系统》：Python 标准库 `sqlite3` + Tkinter，零第三方依赖，一个命令即可建库运行。
 支持管理员 / 学生双角色登录、万行级数据的分页浏览、批量录入、Excel / CSV 导入导出、浅色 / 深色主题。
 
-配套材料：数据库说明 [docs/课题2-数据库内容说明.md](docs/课题2-数据库内容说明.md)、设计报告 [docs/课题2-学生管理系统-设计报告.docx](docs/课题2-学生管理系统-设计报告.docx)。
+提交说明：**代码以压缩包 `python-project2.zip` 提交，设计报告《课题2-学生管理系统-设计报告.docx》单独提交**。压缩包解压后为 `python-project2/` 目录，以下命令都在该目录执行；界面截图 `gui-*.png` 放在压缩包根目录。
 
-![登录](docs/figures/gui-登录.png)
+![登录](gui-登录.png)
 
 ## 能做什么
 
@@ -103,26 +103,28 @@ python main.py cli users batch --password abc123 --class-id 2
 - 旧式 `.xls` 不支持，会提示另存为 `.xlsx` 或 `.csv`
 - 图形界面「导入导出 → 保存导入模板」可生成 CSV 模板；导出 Excel 时数字保持数字类型
 
-## 截图
+## 截图（压缩包根目录）
 
 | 管理员「用户」页签 | 学生端「我的成绩」 |
 | --- | --- |
-| ![用户](docs/figures/gui-用户.png) | ![学生端成绩](docs/figures/gui-学生端-成绩.png) |
+| ![用户](gui-用户.png) | ![学生端成绩](gui-学生端-成绩.png) |
 
 | 学生端「个人信息」 | 深色主题 |
 | --- | --- |
-| ![学生端信息](docs/figures/gui-学生端-信息.png) | ![深色](docs/figures/gui-深色.png) |
+| ![学生端信息](gui-学生端-信息.png) | ![深色](gui-深色.png) |
 
 | 成绩列表 | 统计报表 |
 | --- | --- |
-| ![成绩](docs/figures/gui-成绩.png) | ![统计](docs/figures/gui-统计.png) |
+| ![成绩](gui-成绩.png) | ![统计](gui-统计.png) |
 
 ## 目录结构
 
 ```
 python-project2/
+├─ README.md               项目说明（本文件）
 ├─ main.py                 统一入口：init / GUI / CLI
 ├─ config.json             数据库路径、分页大小、窗口尺寸、主题
+├─ gui-*.png               10 张界面截图（README 引用）
 ├─ db/
 │  ├─ schema.sql           5 张表 + 3 个视图 + 触发器 + 索引
 │  └─ seed.sql             示例数据与演示账号（含 NULL、不及格、跨学期等边界样本）
@@ -144,8 +146,7 @@ python-project2/
 │  ├─ student_app.py       学生端只读界面（成绩 / 个人信息）
 │  └─ cli_app.py           argparse 子命令 + 等宽表格输出
 ├─ tools/benchmark.py      万行级基准：造数据、测分页、看执行计划
-├─ tests/                  157 个单元测试（标准库 unittest）
-└─ docs/                   数据库说明、设计报告与界面截图
+└─ tests/                  157 个单元测试（标准库 unittest）
 ```
 
 ## 数据模型
@@ -164,7 +165,7 @@ users: username / role / student_id → students（唯一、可空）
 - SQLite 外键默认关闭，`store/connection.py` 在每个连接上显式 `PRAGMA foreign_keys = ON`
 - 旧数据库启动时自动补建 `users` 表；没有管理员时自动补默认管理员 `admin / admin123`
 
-完整字段、约束、ER 图与查询示例见 [docs/课题2-数据库内容说明.md](docs/课题2-数据库内容说明.md)。
+完整字段、约束与示例数据见 `db/schema.sql` 与 `db/seed.sql`；设计报告与数据库说明单独提交，不在本压缩包内。
 
 ## 性能：万行级实测
 
@@ -199,7 +200,7 @@ python -m unittest discover -s tests -t .
 ## 约定
 
 - **不引入第三方依赖**，全部使用标准库；换机器即可运行。
-- 数据库、日志、测试临时目录已在 `.gitignore` 中忽略；`data/student.db` 由 `init` 生成。
+- `data/`、`logs/`、`.tmp-tests/` 为运行时生成，不随压缩包提供；`data/student.db` 由 `init` 生成。
 - 运行日志写到 `logs/app.log`（1 MB × 3 轮转），出错时同时打一份到控制台。
 - 提交信息用 `<类型>: <中文说明>`，类型取 `feat`、`fix`、`docs`、`test`、`chore`。
 - 提交前 `python -m unittest discover -s tests -t .` 必须通过。
